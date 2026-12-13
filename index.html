@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>大学生问卷</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: #f0f3f8; display: flex; justify-content: center; padding: 2rem 1rem; margin: 0; }
+  .container { max-width: 800px; width: 100%; }
+  .card { background: #fff; border-radius: 24px; padding: 2rem; box-shadow: 0 12px 30px rgba(0,20,30,0.1); margin-bottom: 1.5rem; }
+  h1 { font-size: 1.6rem; color: #0b2b44; margin: 0 0 0.3rem; }
+  .sub { color: #4f6b7e; margin-bottom: 1.5rem; font-size: 0.95rem; }
+  .q { margin-bottom: 1.5rem; }
+  .q-label { font-weight: 600; color: #1a3b4f; margin-bottom: 0.5rem; }
+  input, select, textarea { width: 100%; padding: 0.8rem 1rem; border: 1.5px solid #cddfe9; border-radius: 14px; font-size: 1rem; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: #2e7ea3; }
+  textarea { min-height: 90px; resize: vertical; }
+  .radio-group { display: flex; flex-wrap: wrap; gap: 1rem; }
+  .radio-group label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .radio-group input[type="radio"] { width: 18px; height: 18px; accent-color: #1f5a7a; }
+  button { background: #1f5a7a; color: #fff; border: none; padding: 0.9rem; border-radius: 40px; font-size: 1rem; font-weight: 600; width: 100%; cursor: pointer; margin-top: 0.5rem; }
+  button:hover { background: #12445f; }
+  .db-panel { background: #0b1d2b; border-radius: 24px; padding: 1.5rem; color: #e1ecf3; }
+  .db-panel h2 { font-size: 1.2rem; margin: 0 0 1rem; color: #c7e2f5; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th { text-align: left; padding: 0.7rem; background: #1f4055; color: #c8e2f2; }
+  td { padding: 0.7rem; border-bottom: 1px solid #203f52; }
+  .msg { color: #8aaec4; font-style: italic; padding: 1rem 0; }
+  .hidden { display: none; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; flex-wrap: wrap; gap: 0.5rem; }
+  .refresh-btn { background: transparent; border: 1px solid #38647d; color: #b0d0e4; width: auto; padding: 0.4rem 1rem; font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>📋 大学生问卷</h1>
+    <div class="sub">三题匿名调查 · 数据实时汇总到云端，所有人都能看到</div>
+    <form id="surveyForm">
+      <div class="q">
+        <div class="q-label">1. 你的年级是？</div>
+        <div class="radio-group">
+          <label><input type="radio" name="grade" value="大一" checked> 大一</label>
+          <label><input type="radio" name="grade" value="大二"> 大二</label>
+          <label><input type="radio" name="grade" value="大三"> 大三</label>
+          <label><input type="radio" name="grade" value="大四"> 大四</label>
+          <label><input type="radio" name="grade" value="研究生+"> 研究生+</label>
+        </div>
+      </div>
+      <div class="q">
+        <div class="q-label">2. 你平均每天学习时长？</div>
+        <select id="studyTime">
+          <option value="<2小时">少于 2 小时</option>
+          <option value="2-4小时" selected>2 - 4 小时</option>
+          <option value="4-6小时">4 - 6 小时</option>
+          <option value="6-8小时">6 - 8 小时</option>
+          <option value=">8小时">8 小时以上</option>
+        </select>
+      </div>
+      <div class="q">
+        <div class="q-label">3. 最想对学弟学妹说的一句话</div>
+        <textarea id="advice" maxlength="200" placeholder="例如：早点过四六级..."></textarea>
+      </div>
+      <button type="submit">提交问卷</button>
+    </form>
+  </div>
+
+  <div class="db-panel">
+    <h2>📊 所有提交记录（实时）</h2>
+    <div class="toolbar">
+      <span id="countSpan">加载中...</span>
+      <button class="refresh-btn" id="refreshBtn">刷新</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>时间</th><th>年级</th><th>学习时长</th><th>寄语</th></tr></thead>
+        <tbody id="tableBody"><tr><td colspan="4" class="msg">加载中...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+// ====== 替换成你的 Supabase 信息 ======
+const SUPABASE_URL =https://lxqyysgwlvdyohrvbqvf.supabase.co/rest/v1/
+const SUPABASE_ANON_KEY = sb_publishable_o4EodBgF4XSbfjru7Z5w8Q_1JIBvtN9
+// =====================================
+
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// 提交问卷
+document.getElementById('surveyForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const grade = document.querySelector('input[name="grade"]:checked').value;
+  const studyTime = document.getElementById('studyTime').value;
+  const advice = document.getElementById('advice').value.trim();
+
+  const btn = e.target.querySelector('button');
+  btn.disabled = true;
+  btn.textContent = '提交中...';
+
+  const { error } = await db.from('survey_responses').insert({
+    grade,
+    study_time: studyTime,
+    advice: advice || null
+  });
+
+  btn.disabled = false;
+  btn.textContent = '提交问卷';
+
+  if (error) {
+    alert('提交失败：' + error.message);
+  } else {
+    alert('提交成功！数据已汇总，所有人都能看到。');
+    document.getElementById('surveyForm').reset();
+    loadData();
+  }
+});
+
+// 加载数据
+async function loadData() {
+  const tbody = document.getElementById('tableBody');
+  const countSpan = document.getElementById('countSpan');
+  tbody.innerHTML = '<tr><td colspan="4" class="msg">加载中...</td></tr>';
+
+  const { data, error } = await db
+    .from('survey_responses')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="4" class="msg">加载失败：${error.message}</td></tr>`;
+    countSpan.textContent = '加载失败';
+    return;
+  }
+
+  countSpan.textContent = `共 ${data.length} 条记录`;
+  if (data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="msg">暂无数据，快来填第一份吧</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.map(r => `
+    <tr>
+      <td>${new Date(r.created_at).toLocaleString('zh-CN')}</td>
+      <td>${r.grade}</td>
+      <td>${r.study_time}</td>
+      <td>${r.advice || '—'}</td>
+    </tr>
+  `).join('');
+}
+
+document.getElementById('refreshBtn').addEventListener('click', loadData);
+loadData();
+</script>
+</body>
+</html>
